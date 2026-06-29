@@ -69,73 +69,142 @@ function DesktopDeck({ slides, nav }: { slides: Slide[]; nav: DeckNav }) {
   const scale = Math.min(w / STAGE_WIDTH, h / STAGE_HEIGHT);
   const [showHelp, setShowHelp] = useState(false);
   const { swiped, onTouchStart, onTouchEnd } = useSwipeNav(nav);
+  const containerRef = useRef<HTMLDivElement>(null);
+  // User zoom (mouse wheel), composed on top of the fit-to-viewport transform.
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+  const zoomed = view.zoom > 1.001;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "?") setShowHelp((s) => !s);
-      if (e.key === "Escape") setShowHelp(false);
+      if (e.key === "Escape") {
+        setShowHelp(false);
+        setView({ zoom: 1, x: 0, y: 0 });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  return (
-    <div className="fixed inset-0 overflow-hidden bg-canvas-deep" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      {/* Scaled, centered 16:9 stage.
-          Centering is done explicitly with translate()+scale() from the top-left
-          rather than via fl/grid centering: the stage box (1280×720) is far larger
-          than a phone viewport, and letting a grid auto-track size to it makes the
-          layout box and the scale origin disagree — the slide ends up shifted off
-          to the side. Computing the offset ourselves keeps it exact at any size. */}
-      <div
-        style={{
-          width: STAGE_WIDTH,
-          height: STAGE_HEIGHT,
-          transformOrigin: "top left",
-          transform: `translate(${(w - STAGE_WIDTH * scale) / 2}px, ${
-            (h - STAGE_HEIGHT * scale) / 2
-          }px) scale(${scale})`,
-        }}
-        className="absolute left-0 top-0 shrink-0 overflow-hidden bg-canvas"
-      >
-        <AnimatePresence initial={false} mode="sync">
-          <motion.div
-            key={nav.index}
-            variants={variants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={transition}
-            className="absolute inset-0"
-          >
-            {slides[nav.index]}
-          </motion.div>
-        </AnimatePresence>
+  // Reset the zoom whenever the slide changes.
+  useEffect(() => setView({ zoom: 1, x: 0, y: 0 }), [nav.index]);
 
-        {/* Persistent chrome (logo, progress, counter) */}
-        <Chrome index={nav.index} total={nav.total} />
+  // Mouse-wheel zoom, centred on the cursor. Non-passive so we can preventDefault.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        // Ctrl/⌘ + wheel → zoom the slide, centred on the cursor.
+        e.preventDefault();
+        const cx = e.clientX;
+        const cy = e.clientY;
+        setView((v) => {
+          const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15; // up → zoom in
+          const z = Math.min(6, Math.max(1, v.zoom * factor));
+          if (z <= 1.001) return { zoom: 1, x: 0, y: 0 };
+          const k = z / v.zoom;
+          return { zoom: z, x: cx - k * (cx - v.x), y: cy - k * (cy - v.y) };
+        });
+        return;
+      }
+      // Plain wheel → scroll. The nav zones sit above the slide, so the browser's
+      // native scroll never reaches a scrollable panel underneath; route it there.
+      const scrollEl = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .find((n): n is HTMLElement => n instanceof HTMLElement && n.dataset.deckScroll !== undefined);
+      if (scrollEl) {
+        e.preventDefault();
+        scrollEl.scrollTop += e.deltaY;
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // A click on a nav zone may land over a slide's interactive element (e.g. an
+  // instruction that opens a skill). Route the click to it instead of navigating.
+  const routeInteractive = (e: React.MouseEvent): boolean => {
+    const hit = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((n): n is HTMLElement => n instanceof HTMLElement && n.dataset.deckInteractive !== undefined);
+    if (hit) {
+      hit.click();
+      return true;
+    }
+    return false;
+  };
+
+  return (
+    <div ref={containerRef} className="fixed inset-0 overflow-hidden bg-canvas-deep" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      {/* User zoom layer (mouse wheel), centred on the cursor. */}
+      <div
+        className="absolute inset-0"
+        style={{ transformOrigin: "0 0", transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+      >
+        {/* Scaled, centered 16:9 stage.
+            Centering is done explicitly with translate()+scale() from the top-left
+            rather than via fl/grid centering: the stage box (1280×720) is far larger
+            than a phone viewport, and letting a grid auto-track size to it makes the
+            layout box and the scale origin disagree — the slide ends up shifted off
+            to the side. Computing the offset ourselves keeps it exact at any size. */}
+        <div
+          style={{
+            width: STAGE_WIDTH,
+            height: STAGE_HEIGHT,
+            transformOrigin: "top left",
+            transform: `translate(${(w - STAGE_WIDTH * scale) / 2}px, ${
+              (h - STAGE_HEIGHT * scale) / 2
+            }px) scale(${scale})`,
+          }}
+          className="absolute left-0 top-0 shrink-0 overflow-hidden bg-canvas"
+        >
+          <AnimatePresence initial={false} mode="sync">
+            <motion.div
+              key={nav.index}
+              variants={variants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={transition}
+              className="absolute inset-0"
+            >
+              {slides[nav.index]}
+            </motion.div>
+          </AnimatePresence>
+
+          {/* Persistent chrome (logo, progress, counter) */}
+          <Chrome index={nav.index} total={nav.total} />
+        </div>
       </div>
 
-      {/* Click zones: left third = back, right two-thirds = forward */}
+      {/* Click zones: left third = back, right two-thirds = forward.
+          Suppressed while zoomed in, so you can explore without navigating away. */}
       <button
         aria-label="Previous slide"
         tabIndex={-1}
         onClick={(e) => {
           e.currentTarget.blur();
+          if (zoomed) return;
+          if (routeInteractive(e)) return; // clicked a slide element (e.g. an instruction)
           if (swiped.current) return; // a swipe already navigated
           nav.prev();
         }}
-        className="absolute inset-y-0 left-0 w-1/4 cursor-w-resize bg-transparent outline-none focus:outline-none focus-visible:outline-none"
+        className="absolute inset-y-0 left-0 w-1/4 bg-transparent outline-none focus:outline-none focus-visible:outline-none"
+        style={{ cursor: zoomed ? "zoom-out" : "w-resize" }}
       />
       <button
         aria-label="Next slide"
         tabIndex={-1}
         onClick={(e) => {
           e.currentTarget.blur();
-          if (swiped.current) return; // a swipe already navigated
+          if (zoomed) return;
+          if (routeInteractive(e)) return;
+          if (swiped.current) return;
           nav.next();
         }}
-        className="absolute inset-y-0 right-0 w-3/4 cursor-e-resize bg-transparent outline-none focus:outline-none focus-visible:outline-none"
+        className="absolute inset-y-0 right-0 w-3/4 bg-transparent outline-none focus:outline-none focus-visible:outline-none"
+        style={{ cursor: zoomed ? "zoom-out" : "e-resize" }}
       />
 
       <HelpHint onClick={() => setShowHelp((s) => !s)} />
@@ -284,6 +353,8 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
     ["→ / Space / Click", "Next slide"],
     ["← / Click left edge", "Previous slide"],
     ["Home / End", "First / last slide"],
+    ["Ctrl / ⌘ + scroll", "Zoom in / out"],
+    ["Esc", "Reset zoom"],
     ["F", "Toggle fullscreen"],
     ["?", "Toggle this help"],
   ];

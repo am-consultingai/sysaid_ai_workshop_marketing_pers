@@ -1,0 +1,8 @@
+Find the email in my inbox with the subject containing "Self-Driving Service Desk"
+(from Jordan Lee at Northwind). Read it, open the Google Drive link it contains to
+pull the call transcript, then run the full Partner Campaign Launch end to end using
+my skills: extract the campaign brief, log the plan and content calendar to a Google
+Sheet, generate the copy, hooks and social posts, and video shoot sheets, stage
+everything as Gmail drafts and calendar holds (do not send or publish anything),
+book the partner results-review meeting about a week after launch, and add the
+campaign tasks to Asana. Drafts and holds only — leave me a list of what to approve.

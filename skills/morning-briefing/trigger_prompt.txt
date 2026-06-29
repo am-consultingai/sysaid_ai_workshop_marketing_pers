@@ -1,0 +1,7 @@
+Run my morning briefing for today. Use my Morning Briefing skills end to end:
+
+1) Sweep today's Google Calendar — every meeting with time, attendees, agenda, and any attached docs.
+2) Pull my Asana tasks due today and any overdue, with priority and status.
+3) Prep each meeting using the related tasks and the attached docs.
+4) Write a tight daily brief: top priorities, the schedule in time order, and a prep block per meeting.
+5) populate the dashboard in this folder with the data you extracted
