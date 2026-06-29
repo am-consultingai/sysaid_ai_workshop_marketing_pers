@@ -227,101 +227,181 @@ function DesktopDeck({ slides, nav, questions }: { slides: Slide[]; nav: DeckNav
   );
 }
 
-/** Mobile / portrait: slides reflow to full device width and scroll vertically.
- *  No scaling — each slide's SlideShell renders at a phone-native size. Swipe or
- *  the on-screen arrows move between slides; the slide remounts and scrolls to top. */
+/** Mobile: the SAME fixed 1280×720 stage as desktop, scaled to fit the device —
+ *  so every slide looks identical and nothing reflows or breaks. Navigate by tap
+ *  (left third = back, rest = forward) or horizontal swipe; pinch, drag, and
+ *  double-tap to zoom and pan so dense diagrams stay readable. A hint nudges
+ *  landscape for the biggest view. Desktop (DesktopDeck) is untouched. */
 function MobileDeck({ slides, nav, questions }: { slides: Slide[]; nav: DeckNav; questions?: string[] }) {
-  const { onTouchStart, onTouchEnd } = useSwipeNav(nav);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const { w, h } = useViewport();
+  const scale = Math.min(w / STAGE_WIDTH, h / STAGE_HEIGHT);
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef({ mode: "none", d0: 0, z0: 1, mx: 0, my: 0, x0: 0, y0: 0, sx: 0, sy: 0, moved: false, lastTap: 0 });
+  const portrait = h >= w;
+  const zoomed = view.zoom > 1.001;
 
-  // Reset scroll to the top whenever the slide changes.
+  // Reset zoom/pan whenever the slide changes.
+  useEffect(() => setView({ zoom: 1, x: 0, y: 0 }), [nav.index]);
+
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
-  }, [nav.index]);
+    const el = containerRef.current;
+    if (!el) return;
+    const distance = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const isZoomed = () => viewRef.current.zoom > 1.001;
+
+    const onStart = (e: TouchEvent) => {
+      const g = gesture.current;
+      if ((e.target as HTMLElement | null)?.closest?.("[data-deck-controls]")) {
+        g.mode = "none"; // let the on-screen buttons handle it
+        return;
+      }
+      if (e.touches.length === 2) {
+        g.mode = "pinch";
+        g.d0 = distance(e.touches);
+        g.z0 = viewRef.current.zoom;
+        g.mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        g.my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        g.x0 = viewRef.current.x;
+        g.y0 = viewRef.current.y;
+      } else if (e.touches.length === 1) {
+        g.mode = "touch";
+        g.sx = e.touches[0].clientX;
+        g.sy = e.touches[0].clientY;
+        g.x0 = viewRef.current.x;
+        g.y0 = viewRef.current.y;
+        g.moved = false;
+      }
+    };
+    const onMove = (e: TouchEvent) => {
+      const g = gesture.current;
+      if (g.mode === "pinch" && e.touches.length === 2) {
+        e.preventDefault();
+        const z = Math.min(6, Math.max(1, (g.z0 * distance(e.touches)) / g.d0));
+        if (z <= 1.001) {
+          setView({ zoom: 1, x: 0, y: 0 });
+          return;
+        }
+        const k = z / g.z0;
+        setView({ zoom: z, x: g.mx - k * (g.mx - g.x0), y: g.my - k * (g.my - g.y0) });
+      } else if (g.mode === "touch" && e.touches.length === 1) {
+        const dx = e.touches[0].clientX - g.sx;
+        const dy = e.touches[0].clientY - g.sy;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) g.moved = true;
+        if (isZoomed()) {
+          e.preventDefault();
+          setView({ zoom: viewRef.current.zoom, x: g.x0 + dx, y: g.y0 + dy });
+        }
+      }
+    };
+    const onEnd = (e: TouchEvent) => {
+      const g = gesture.current;
+      if (g.mode !== "touch") {
+        g.mode = "none";
+        return;
+      }
+      g.mode = "none";
+      const now = Date.now();
+      if (!g.moved) {
+        if (now - g.lastTap < 300) {
+          // double-tap → toggle a readable zoom, centred on the tapped point
+          g.lastTap = 0;
+          if (isZoomed()) setView({ zoom: 1, x: 0, y: 0 });
+          else {
+            const Z = 2.4;
+            setView({ zoom: Z, x: g.sx * (1 - Z), y: g.sy * (1 - Z) });
+          }
+          return;
+        }
+        g.lastTap = now;
+        if (!isZoomed()) (g.sx < w / 3 ? nav.prev : nav.next)();
+        return;
+      }
+      if (!isZoomed()) {
+        const dx = (e.changedTouches[0]?.clientX ?? g.sx) - g.sx;
+        const dy = (e.changedTouches[0]?.clientY ?? g.sy) - g.sy;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) (dx < 0 ? nav.next : nav.prev)();
+      }
+    };
+    el.addEventListener("touchstart", onStart, { passive: false });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+    };
+  }, [w, nav]);
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-canvas-deep">
-      {/* top progress bar — above the language top-bar so it stays visible */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px]">
-        <motion.div
-          className="brand-gradient h-full"
-          animate={{ width: `${(nav.total > 1 ? nav.index / (nav.total - 1) : 1) * 100}%` }}
-          transition={transition}
-        />
+    <div ref={containerRef} className="fixed inset-0 overflow-hidden bg-canvas-deep" style={{ touchAction: "none" }}>
+      <div className="absolute inset-0" style={{ transformOrigin: "0 0", transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+        <div
+          style={{
+            width: STAGE_WIDTH,
+            height: STAGE_HEIGHT,
+            transformOrigin: "top left",
+            transform: `translate(${(w - STAGE_WIDTH * scale) / 2}px, ${(h - STAGE_HEIGHT * scale) / 2}px) scale(${scale})`,
+          }}
+          className="absolute left-0 top-0 shrink-0 overflow-hidden bg-canvas"
+        >
+          <AnimatePresence initial={false} mode="sync">
+            <motion.div key={nav.index} variants={variants} initial="enter" animate="center" exit="exit" transition={transition} className="absolute inset-0">
+              {slides[nav.index]}
+            </motion.div>
+          </AnimatePresence>
+          <Chrome index={nav.index} total={nav.total} question={questions?.[nav.index]} />
+        </div>
       </div>
 
+      {/* explicit controls over the letterbox — tap targets that never break */}
       <div
-        ref={scrollRef}
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
-        onTouchStart={onTouchStart}
-        onTouchEnd={(e) => {
-          // Only treat as a tap-free swipe; taps on the page do nothing here
-          // (navigation is via the arrows below), so links/buttons stay tappable.
-          onTouchEnd(e);
-        }}
+        data-deck-controls
+        dir="ltr"
+        className="absolute inset-x-0 bottom-0 z-40 flex items-center justify-between px-5 py-3"
+        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
-        <AnimatePresence initial={false} mode="wait">
-          <motion.div
-            key={nav.index}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
-            className="flex min-h-full w-full"
-          >
-            {slides[nav.index]}
-          </motion.div>
-        </AnimatePresence>
+        <MobileArrow dir="prev" onClick={nav.prev} disabled={nav.index === 0} />
+        <div className="font-mono text-xs tracking-widest text-subtle">
+          {String(nav.index + 1).padStart(2, "0")}
+          <span className="text-white/25"> / {String(nav.total).padStart(2, "0")}</span>
+        </div>
+        <MobileArrow dir="next" onClick={nav.next} disabled={nav.index === nav.total - 1} />
       </div>
 
-      {questions?.[nav.index] && (
-        <div className="shrink-0 bg-canvas-deep/95 px-5 pb-1 text-center text-xs italic text-muted">{questions[nav.index]}</div>
-      )}
-      <MobileNavBar index={nav.index} total={nav.total} onPrev={nav.prev} onNext={nav.next} />
+      {portrait && !zoomed && <RotateHint />}
     </div>
   );
 }
 
-/** Fixed bottom bar for mobile: prev / counter / next. */
-function MobileNavBar({
-  index,
-  total,
-  onPrev,
-  onNext,
-}: {
-  index: number;
-  total: number;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
-  return (
-    <div
-      dir="ltr"
-      className="z-40 flex shrink-0 items-center justify-between border-t border-white/10 bg-canvas-deep/95 px-5 py-3 backdrop-blur"
-      style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
-    >
-      {/* RTL navigation: the left (←) button advances, the right (→) goes back. */}
-      <NavArrow dir="prev" onClick={onNext} disabled={index === total - 1} />
-      <div className="font-mono text-xs tracking-widest text-subtle">
-        {String(index + 1).padStart(2, "0")}
-        <span className="text-white/25"> / {String(total).padStart(2, "0")}</span>
-      </div>
-      <NavArrow dir="next" onClick={onPrev} disabled={index === 0} />
-    </div>
-  );
-}
-
-function NavArrow({ dir, onClick, disabled }: { dir: "prev" | "next"; onClick: () => void; disabled: boolean }) {
+function MobileArrow({ dir, onClick, disabled }: { dir: "prev" | "next"; onClick: () => void; disabled: boolean }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       aria-label={dir === "prev" ? "Previous slide" : "Next slide"}
-      className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-panel text-ink transition active:scale-95 disabled:opacity-30"
+      className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-panel/80 text-ink backdrop-blur transition active:scale-95 disabled:opacity-25"
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {dir === "prev" ? <path d="M15 18 L9 12 L15 6" /> : <path d="M9 6 L15 12 L9 18" />}
       </svg>
+    </button>
+  );
+}
+
+/** Portrait-only nudge to rotate for a larger view; tap to dismiss. */
+function RotateHint() {
+  const [show, setShow] = useState(true);
+  if (!show) return null;
+  return (
+    <button
+      data-deck-controls
+      onClick={() => setShow(false)}
+      className="absolute left-1/2 top-4 z-40 -translate-x-1/2 rounded-full border border-white/15 bg-black/60 px-4 py-1.5 font-mono text-[11px] text-subtle backdrop-blur"
+    >
+      ⟳ Rotate for a bigger view · pinch to zoom
     </button>
   );
 }

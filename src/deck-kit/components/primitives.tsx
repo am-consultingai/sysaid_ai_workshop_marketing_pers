@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
-import { useIsMobile } from "../engine/useIsMobile";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -23,19 +22,14 @@ export function SlideShell({
   className?: string;
   glow?: boolean;
 }) {
-  const mobile = useIsMobile();
   const bgClass = bg === "deep" ? "bg-canvas-deep" : "bg-canvas";
+  // Always the fixed 1280×720 stage layout — on mobile the engine scales this
+  // whole stage to fit the device (rather than reflowing), so it never breaks.
   return (
-    <section className={`relative w-full overflow-hidden ${mobile ? "flex min-h-full flex-col" : "h-full"} ${bgClass}`}>
+    <section className={`relative h-full w-full overflow-hidden ${bgClass}`}>
       {bg === "grid" && <GridTexture />}
       {glow && <CornerGlow />}
-      <div
-        className={`relative z-10 flex w-full flex-col ${
-          mobile ? "flex-1 px-5 pb-14 pt-16" : "h-full px-20 py-16"
-        } ${className}`}
-      >
-        {children}
-      </div>
+      <div className={`relative z-10 flex h-full w-full flex-col px-20 py-16 ${className}`}>{children}</div>
     </section>
   );
 }
