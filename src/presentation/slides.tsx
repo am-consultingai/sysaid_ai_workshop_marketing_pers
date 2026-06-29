@@ -14,6 +14,7 @@ import { AgentBuild } from "./AgentBuild";
 import { CoworkBot } from "./CoworkBot";
 import { AgentHub } from "./AgentHub";
 import { SERVICES, ServiceChip } from "./services";
+import { FaGithub } from "react-icons/fa";
 import sysaidLogo from "./assets/sysaid-logo.svg";
 import claudeBurst from "./assets/claude_trans.gif";
 
@@ -433,18 +434,52 @@ function SupportingCard() {
 // ── Section opener + cascade helpers (Reframe) ───────────────────────────────
 
 /** Section opener — big motif icon + section title (used between major sections). */
+/** GitHub repo links to the workshop's skill prompts + skills, for the Build opener. */
+const REPO_URL = "https://github.com/am-consultingai/sysaid_ai_workshop_marketing_pers";
+function RepoLinks() {
+  const links = [
+    { name: "skill-prompts", sub: "prompts that generate the skills", href: `${REPO_URL}/tree/main/skill-prompts` },
+    { name: "skills", sub: "ready-to-install SKILL.md files", href: `${REPO_URL}/tree/main/skills` },
+  ];
+  return (
+    <div className="w-full">
+      <p className="mb-3 font-mono text-xs uppercase tracking-widest text-subtle">Build along — grab the skills on GitHub</p>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        {links.map((l) => (
+          <a
+            key={l.name}
+            data-deck-interactive=""
+            href={l.href}
+            target="_blank"
+            rel="noreferrer"
+            className="group flex items-center gap-3 rounded-xl border border-white/10 bg-tile px-4 py-3 transition hover:border-cyan/50"
+          >
+            <FaGithub className="h-6 w-6 shrink-0 text-ink" />
+            <span className="flex flex-col">
+              <span className="font-mono text-sm text-ink group-hover:text-cyan">/{l.name}</span>
+              <span className="text-xs text-subtle">{l.sub}</span>
+            </span>
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SectionOpener({
   section,
   number,
   title,
   highlight,
   subtitle,
+  extra,
 }: {
   section: SectionKey;
   number: string;
   title: string;
   highlight?: string;
   subtitle?: string;
+  extra?: ReactNode;
 }) {
   const { label, Icon } = SECTION[section];
   return (
@@ -471,6 +506,7 @@ function SectionOpener({
             <p className="mt-6 max-w-2xl text-lg font-light text-muted md:text-xl">{subtitle}</p>
           </Item>
         )}
+        {extra && <Item className="mt-8 w-full">{extra}</Item>}
       </Stagger>
     </SlideShell>
   );
@@ -1769,6 +1805,7 @@ const slides: Slide[] = [
     title="Pick your"
     highlight="build."
     subtitle="Choose one of five, then wire it together in Cowork — across three sprints."
+    extra={<RepoLinks />}
   />,
 
   // B2 · The menu — choose 1 of 5
