@@ -1,9 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { brand } from "../theme/tokens";
 import { STAGE_HEIGHT, STAGE_WIDTH, type Slide } from "./types";
 import { useDeckNavigation, type DeckNav } from "./useDeckNavigation";
 import { useIsMobile } from "./useIsMobile";
+
+/** A slide can register a step interceptor so that pressing next/prev first
+ *  advances an in-slide step (e.g. a zoom) and only moves slides once it's
+ *  exhausted. `next`/`prev` return true when they consume the navigation. */
+export type StepInterceptor = { next: () => boolean; prev: () => boolean };
+export const DeckStepContext = createContext<MutableRefObject<StepInterceptor | null> | null>(null);
 
 /** Tracks the viewport so the stage can scale to fit and adapt to orientation. */
 function useViewport() {
@@ -31,11 +37,19 @@ const variants = {
   exit: { opacity: 0, scale: 1.015 },
 };
 
-export function Deck({ slides }: { slides: Slide[] }) {
-  const nav = useDeckNavigation(slides.length);
+export function Deck({ slides, questions }: { slides: Slide[]; questions?: string[] }) {
+  const stepRef = useRef<StepInterceptor | null>(null);
+  const nav = useDeckNavigation(slides.length, stepRef);
   const isMobile = useIsMobile();
-  if (isMobile) return <MobileDeck slides={slides} nav={nav} />;
-  return <DesktopDeck slides={slides} nav={nav} />;
+  return (
+    <DeckStepContext.Provider value={stepRef}>
+      {isMobile ? (
+        <MobileDeck slides={slides} nav={nav} questions={questions} />
+      ) : (
+        <DesktopDeck slides={slides} nav={nav} questions={questions} />
+      )}
+    </DeckStepContext.Provider>
+  );
 }
 
 /** Horizontal-swipe → navigation, shared by both layouts. Returns touch props
@@ -64,7 +78,7 @@ function useSwipeNav(nav: DeckNav) {
 }
 
 /** Desktop / landscape: the fixed 1280×720 stage, scaled to fit and centered. */
-function DesktopDeck({ slides, nav }: { slides: Slide[]; nav: DeckNav }) {
+function DesktopDeck({ slides, nav, questions }: { slides: Slide[]; nav: DeckNav; questions?: string[] }) {
   const { w, h } = useViewport();
   const scale = Math.min(w / STAGE_WIDTH, h / STAGE_HEIGHT);
   const [showHelp, setShowHelp] = useState(false);
@@ -173,8 +187,8 @@ function DesktopDeck({ slides, nav }: { slides: Slide[]; nav: DeckNav }) {
             </motion.div>
           </AnimatePresence>
 
-          {/* Persistent chrome (logo, progress, counter) */}
-          <Chrome index={nav.index} total={nav.total} />
+          {/* Persistent chrome (logo, progress, counter, leading question) */}
+          <Chrome index={nav.index} total={nav.total} question={questions?.[nav.index]} />
         </div>
       </div>
 
@@ -216,7 +230,7 @@ function DesktopDeck({ slides, nav }: { slides: Slide[]; nav: DeckNav }) {
 /** Mobile / portrait: slides reflow to full device width and scroll vertically.
  *  No scaling — each slide's SlideShell renders at a phone-native size. Swipe or
  *  the on-screen arrows move between slides; the slide remounts and scrolls to top. */
-function MobileDeck({ slides, nav }: { slides: Slide[]; nav: DeckNav }) {
+function MobileDeck({ slides, nav, questions }: { slides: Slide[]; nav: DeckNav; questions?: string[] }) {
   const { onTouchStart, onTouchEnd } = useSwipeNav(nav);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -260,6 +274,9 @@ function MobileDeck({ slides, nav }: { slides: Slide[]; nav: DeckNav }) {
         </AnimatePresence>
       </div>
 
+      {questions?.[nav.index] && (
+        <div className="shrink-0 bg-canvas-deep/95 px-5 pb-1 text-center text-xs italic text-muted">{questions[nav.index]}</div>
+      )}
       <MobileNavBar index={nav.index} total={nav.total} onPrev={nav.prev} onNext={nav.next} />
     </div>
   );
@@ -309,7 +326,7 @@ function NavArrow({ dir, onClick, disabled }: { dir: "prev" | "next"; onClick: (
   );
 }
 
-function Chrome({ index, total }: { index: number; total: number }) {
+function Chrome({ index, total, question }: { index: number; total: number; question?: string }) {
   const progress = total > 1 ? index / (total - 1) : 1;
   return (
     <>
@@ -321,6 +338,13 @@ function Chrome({ index, total }: { index: number; total: number }) {
           transition={transition}
         />
       </div>
+      {/* leading question — same spot on every slide, sets up the next slide */}
+      {question && (
+        <div className="pointer-events-none absolute bottom-7 left-1/2 max-w-[560px] -translate-x-1/2 px-4 text-center leading-tight">
+          <span className="font-mono text-sm text-cyan/80">→ </span>
+          <span className="text-sm italic text-muted">{question}</span>
+        </div>
+      )}
       {/* logo mark, bottom-left */}
       <img
         src={brand.assets.logoLockup}

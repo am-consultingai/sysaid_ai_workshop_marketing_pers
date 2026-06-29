@@ -23,7 +23,10 @@ function readIndexFromHash(total: number): number {
  * deep-linkable and the back/forward buttons work. Binds keyboard + provides
  * go/next/prev for click and on-screen controls.
  */
-export function useDeckNavigation(total: number): DeckNav {
+export function useDeckNavigation(
+  total: number,
+  stepRef?: { current: { next: () => boolean; prev: () => boolean } | null },
+): DeckNav {
   const [index, setIndex] = useState(() => readIndexFromHash(total));
   const [direction, setDirection] = useState(0);
   const indexRef = useRef(index);
@@ -38,8 +41,16 @@ export function useDeckNavigation(total: number): DeckNav {
     [total],
   );
 
-  const next = useCallback(() => go(indexRef.current + 1), [go]);
-  const prev = useCallback(() => go(indexRef.current - 1), [go]);
+  // If the current slide registered a step interceptor (e.g. a zoom), let it
+  // consume the press first; only move slides once it returns false.
+  const next = useCallback(() => {
+    if (stepRef?.current?.next()) return;
+    go(indexRef.current + 1);
+  }, [go, stepRef]);
+  const prev = useCallback(() => {
+    if (stepRef?.current?.prev()) return;
+    go(indexRef.current - 1);
+  }, [go, stepRef]);
 
   // Ensure the hash reflects the initial slide on first load.
   useEffect(() => {

@@ -4,9 +4,9 @@
  * SysAid · "AI for Marketing" build workshop — using Claude Cowork.
  * Built incrementally, slide by slide.
  */
-import { Fragment, useEffect, useState, type ReactNode, type SVGProps } from "react";
+import { Fragment, useContext, useEffect, useState, type ReactNode, type SVGProps } from "react";
 import { motion } from "motion/react";
-import { Deck } from "../deck-kit/engine/Deck";
+import { Deck, DeckStepContext } from "../deck-kit/engine/Deck";
 import type { Slide } from "../deck-kit/engine/types";
 import { BulletSlide, Eyebrow, GradientText, Item, ProcessSlide, SlideShell, Stagger } from "../deck-kit/slides";
 import { SECTION, type SectionKey } from "./SectionIcons";
@@ -751,6 +751,11 @@ function BigProcessBox({ title, subtitle }: { title: string; subtitle: string })
 /** Animated zoom: the big process box grows + fades as the camera moves into it,
  *  while the inner sub-processes (slide-16 format — arrows from all directions)
  *  scale up from its centre and appear. Loops. */
+/** The big-process → sub-processes zoom, driven by the deck's next/prev (treated
+ *  as an in-slide step): it opens zoomed out (one box); pressing next plays the
+ *  zoom-in; pressing back (while zoomed) plays the zoom-out; pressing next again
+ *  moves to the following slide. Same visual as before — just controlled by
+ *  navigation, not auto-run or a click. */
 function ZoomReveal({
   title,
   subtitle,
@@ -764,39 +769,50 @@ function ZoomReveal({
   steps: Step[];
   revealScale?: number;
 }) {
-  // Wait for a click before zooming; play once and hold (no auto-run, no loop).
-  const [started, setStarted] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const stepRef = useContext(DeckStepContext);
+  useEffect(() => {
+    if (!stepRef) return;
+    const interceptor = {
+      next: () => {
+        if (!zoomed) {
+          setZoomed(true);
+          return true; // consume: zoom in instead of advancing
+        }
+        return false; // already zoomed → let the deck advance
+      },
+      prev: () => {
+        if (zoomed) {
+          setZoomed(false);
+          return true; // consume: zoom out instead of going back
+        }
+        return false; // zoomed out → let the deck go back
+      },
+    };
+    stepRef.current = interceptor;
+    return () => {
+      if (stepRef.current === interceptor) stepRef.current = null;
+    };
+  }, [zoomed, stepRef]);
+
   return (
-    <div
-      className={`relative flex h-[360px] w-full items-center justify-center overflow-hidden ${started ? "" : "cursor-pointer"}`}
-      onClick={() => setStarted(true)}
-      {...(started ? {} : { "data-deck-interactive": "" })}
-    >
+    <div className="relative flex h-[360px] w-full items-center justify-center overflow-hidden">
       <motion.div
         className="absolute inset-0 flex items-center justify-center px-6"
-        initial={{ scale: 0.12, opacity: 0 }}
-        animate={started ? { scale: [0.12, 0.12, revealScale], opacity: [0, 0, 1] } : { scale: 0.12, opacity: 0 }}
-        transition={started ? { duration: 2.4, times: [0, 0.25, 1], ease: "easeInOut" } : { duration: 0 }}
+        initial={false}
+        animate={zoomed ? { scale: [0.12, 0.12, revealScale], opacity: [0, 0, 1] } : { scale: 0.12, opacity: 0 }}
+        transition={zoomed ? { duration: 2.4, times: [0, 0.25, 1], ease: "easeInOut" } : { duration: 0.4, ease: "easeInOut" }}
       >
         <BuildFlow start={start} steps={steps} />
       </motion.div>
       <motion.div
         className="absolute inset-0 flex items-center justify-center"
-        initial={{ scale: 1, opacity: 1 }}
-        animate={started ? { scale: [1, 1, 7], opacity: [1, 1, 0] } : { scale: 1, opacity: 1 }}
-        transition={started ? { duration: 2.2, times: [0, 0.18, 1], ease: "easeInOut" } : { duration: 0 }}
+        initial={false}
+        animate={zoomed ? { scale: [1, 1, 7], opacity: [1, 1, 0] } : { scale: 1, opacity: 1 }}
+        transition={zoomed ? { duration: 2.2, times: [0, 0.18, 1], ease: "easeInOut" } : { duration: 0.4, ease: "easeInOut" }}
       >
         <BigProcessBox title={title} subtitle={subtitle} />
       </motion.div>
-      {!started && (
-        <motion.div
-          className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-cyan/40 bg-tile/80 px-4 py-1.5 font-mono text-xs text-cyan"
-          animate={{ opacity: [0.5, 1, 0.5] }}
-          transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-        >
-          Click to zoom in →
-        </motion.div>
-      )}
     </div>
   );
 }
@@ -1366,9 +1382,6 @@ function BuildSlide({ index, b }: { index: number; b: (typeof BUILDS)[number] })
           <Item>
             <ToolChips tools={b.tools} />
           </Item>
-          <Item>
-            <p className="mt-3 text-center text-[11px] text-subtle">Click an underlined instruction to open its skill →</p>
-          </Item>
         </Stagger>
       </SlideShell>
       {skill && <SkillView skill={skill} onBack={() => setSkill(null)} />}
@@ -1402,7 +1415,7 @@ const slides: Slide[] = [
   // 2 · What we'll cover today — the arc
   <ProcessSlide
     eyebrow="What we'll cover today"
-    title="Four moves, one working build."
+    title="Four moves to a build you run Monday."
     steps={[
       { title: "Align — Speak Cowork", desc: "The handful of terms you actually need: Skill · Connector · Agent · Cowork" },
       { title: "Reframe — The Builder Mindset", desc: "See any routine as Input → Output chains you feed" },
@@ -1588,7 +1601,7 @@ const slides: Slide[] = [
   <Section section="align">
     <BulletSlide
       eyebrow="Two more, off the chain"
-      title="The supporting cast"
+      title="Two more terms decide chat vs. Cowork."
       lead="Two practical terms that decide how you work."
       bullets={[
         { title: "Context window & tokens", desc: "Claude's working memory per chat has a size limit (tokens). Long chats fill it — quick asks stay in chat, big jobs go to Cowork." },
@@ -1610,20 +1623,17 @@ const slides: Slide[] = [
     subtitle="Every process is a chain of smaller steps — each with an input and an output."
   />,
 
-  // R2 · Zoom in on any task
+  // R2 · Any process zooms into its sub-processes (zoom driven by next/prev)
   <Section section="reframe">
     <SlideShell>
       <Stagger className="flex h-full flex-col">
         <Item className="mb-2">
-          <Eyebrow>Look closer</Eyebrow>
+          <Eyebrow>The builder mindset</Eyebrow>
         </Item>
         <Item>
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Any process is built from sub-processes.</h2>
-        </Item>
-        <Item>
-          <p className="mt-3 max-w-3xl text-base font-light text-muted md:text-lg">
-            Zoom into a process and you find a handful of smaller steps — each with an input and an output.
-          </p>
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">
+            Any process breaks into smaller <GradientText>sub-processes.</GradientText>
+          </h2>
         </Item>
         <div className="flex flex-1 items-center justify-center">
           <Item className="w-full">
@@ -1652,7 +1662,9 @@ const slides: Slide[] = [
           <Eyebrow>The unit</Eyebrow>
         </Item>
         <Item>
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Anatomy of a sub-process.</h2>
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">
+            A sub-process is input + instruction → <GradientText>output.</GradientText>
+          </h2>
         </Item>
         <Item>
           <p className="mt-3 max-w-3xl text-base font-light text-muted md:text-lg">
@@ -1676,7 +1688,9 @@ const slides: Slide[] = [
           <Eyebrow>The cascade</Eyebrow>
         </Item>
         <Item>
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Each output feeds the next step.</h2>
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">
+            Each output becomes the next step's <GradientText>input.</GradientText>
+          </h2>
         </Item>
         <Item>
           <p className="mt-3 max-w-3xl text-base font-light text-muted md:text-lg">
@@ -1688,14 +1702,11 @@ const slides: Slide[] = [
             <CascadeDiagram />
           </Item>
         </div>
-        <Item>
-          <p className="text-center text-sm font-light text-subtle">The output of one sub-process is the input to the next.</p>
-        </Item>
       </Stagger>
     </SlideShell>
   </Section>,
 
-  // R5 · A real process — Creative Engine as a whole
+  // R5 · A real process — Creative Engine as one box (zoomed out)
   <Section section="reframe">
     <SlideShell>
       <Stagger className="flex h-full flex-col">
@@ -1704,11 +1715,8 @@ const slides: Slide[] = [
         </Item>
         <Item>
           <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">
-            The <GradientText>Creative Engine.</GradientText>
+            A real campaign is just a chain of <GradientText>sub-processes.</GradientText>
           </h2>
-        </Item>
-        <Item>
-          <p className="mt-3 max-w-3xl text-base font-light text-muted md:text-lg">Zoom in, and the whole thing is just a handful of sub-processes.</p>
         </Item>
         <div className="flex flex-1 items-center justify-center">
           <Item className="w-full">
@@ -1739,7 +1747,9 @@ const slides: Slide[] = [
           <Eyebrow>The build · Creative Engine</Eyebrow>
         </Item>
         <Item>
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Feed each sub-process.</h2>
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">
+            You feed each step an input and an <GradientText>instruction.</GradientText>
+          </h2>
         </Item>
         <Item>
           <p className="mt-2 max-w-3xl text-sm font-light text-muted md:text-base">
@@ -1820,7 +1830,7 @@ const slides: Slide[] = [
           <Eyebrow>Your turn</Eyebrow>
         </Item>
         <Item>
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Map a process you run.</h2>
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Map a process you run every week.</h2>
         </Item>
         <Item>
           <p className="mt-3 max-w-3xl text-base font-light text-muted md:text-lg">
@@ -1842,9 +1852,6 @@ const slides: Slide[] = [
             </div>
           </Item>
         </div>
-        <Item>
-          <p className="text-center text-sm font-light text-subtle">Then pick the build that fits — that's next.</p>
-        </Item>
       </Stagger>
     </SlideShell>
   </Section>,
@@ -1869,7 +1876,7 @@ const slides: Slide[] = [
           <Eyebrow>Choose 1 of 5</Eyebrow>
         </Item>
         <Item>
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Five builds. Pick yours.</h2>
+          <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Five builds — pick the one that fits your work.</h2>
         </Item>
         <Item>
           <p className="mt-2 max-w-3xl text-base font-light text-muted md:text-lg">Each turns a real Monday task into a build you can run. Pick the one that fits your work.</p>
@@ -1935,11 +1942,45 @@ const slides: Slide[] = [
   </Section>,
 ];
 
+/** The question each slide leaves open — shown in the same fixed spot on every
+ *  slide; the next slide's header answers it. One entry per slide, in order. */
+const questions: string[] = [
+  "What will I actually leave with?", // 1 Title
+  "What do I need to understand first?", // 2 Agenda
+  "What's the engine it all runs in?", // 3 Align opener
+  "What do I hand it to do a task?", // 4 Cowork
+  "Do I have to write that file myself?", // 5 Skill
+  "Where does it live, and how does it run?", // 6 Create skill
+  "How does a skill reach my tools?", // 7 Where it lives
+  "Which tools can it reach?", // 8 MCP
+  "What ties them into actual work?", // 9 Connector
+  "So how does the whole stack fit?", // 10 Agent
+  "What else shapes how I work day to day?", // 11 Synthesis
+  "How do I turn my own work into a build?", // 12 Supporting cast
+  "What does that chain look like up close?", // 13 Reframe opener
+  "What is one sub-process made of?", // 14 Process (zoom)
+  "How do sub-processes connect?", // 15 Anatomy
+  "Does this hold for real marketing work?", // 16 Cascade
+  "How do I drive each step?", // 17 Creative Engine (zoom)
+  "What makes a step actually buildable?", // 18 Feed each step
+  "Can I map my own work this way?", // 19 Clean step
+  "Which one should I build first?", // 20 Map your own
+  "What are my choices?", // 21 Build opener
+  "What does each one actually deliver?", // 22 Menu
+  "What if my asset already exists?", // 23 Creative Engine
+  "What about turning conversations into pipeline?", // 24 Repurposing
+  "What about proving what worked?", // 25 Account Intelligence
+  "What about staying ahead every day?", // 26 Performance Narrator
+  "Who do I build this with?", // 27 Morning Briefing
+  "How do we go from idea to a live run?", // 28 Form team
+  "What's stopping us from starting Monday?", // 29 Three sprints
+];
+
 /** Root of the presentation — English, left-to-right, then the deck. */
 export function Presentation() {
   useEffect(() => {
     document.documentElement.lang = "en";
     document.documentElement.dir = "ltr";
   }, []);
-  return <Deck slides={slides} />;
+  return <Deck slides={slides} questions={questions} />;
 }
