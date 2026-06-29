@@ -532,6 +532,33 @@ function FlowArrowDown({ h = 18 }: { h?: number }) {
   );
 }
 
+/** One labelled cell (input / step / output) in the clean-step example diagram. */
+function StepCell({ kind, label, value, vague }: { kind: "data" | "step"; label: string; value: string; vague?: boolean }) {
+  const isStep = kind === "step";
+  const box = isStep
+    ? `border-2 ${vague ? "border-dashed border-white/20" : "border-cyan/50 bg-canvas"}`
+    : `border ${vague ? "border-dashed border-white/15" : "border-white/10 bg-canvas"}`;
+  return (
+    <div className={`flex min-w-[88px] flex-col items-center gap-1 rounded-xl px-3 py-2.5 text-center ${box}`}>
+      <span className="font-mono text-[8px] uppercase tracking-widest text-subtle">{label}</span>
+      <span className={`text-xs font-medium ${vague ? "text-subtle" : isStep ? "font-semibold text-ink" : "text-muted"}`}>{value}</span>
+    </div>
+  );
+}
+
+/** input → step → output, the deck's sub-process shape inline. */
+function StepTriple({ input, step, output, vague }: { input: string; step: string; output: string; vague?: boolean }) {
+  return (
+    <div className="flex items-center justify-center gap-2">
+      <StepCell kind="data" label="input" value={input} vague={vague} />
+      <FlowArrow w={22} />
+      <StepCell kind="step" label="step" value={step} vague={vague} />
+      <FlowArrow w={22} />
+      <StepCell kind="data" label="output" value={output} vague={vague} />
+    </div>
+  );
+}
+
 /** A skill is a sequence of sections of actual SKILL.md text. A section may carry
  *  a margin `note` — rendered off to the side with an arrow pointing at it, so it
  *  reads as an annotation, not part of the skill. */
@@ -737,24 +764,39 @@ function ZoomReveal({
   steps: Step[];
   revealScale?: number;
 }) {
+  // Wait for a click before zooming; play once and hold (no auto-run, no loop).
+  const [started, setStarted] = useState(false);
   return (
-    <div className="relative flex h-[360px] w-full items-center justify-center overflow-hidden">
+    <div
+      className={`relative flex h-[360px] w-full items-center justify-center overflow-hidden ${started ? "" : "cursor-pointer"}`}
+      onClick={() => setStarted(true)}
+      {...(started ? {} : { "data-deck-interactive": "" })}
+    >
       <motion.div
         className="absolute inset-0 flex items-center justify-center px-6"
         initial={{ scale: 0.12, opacity: 0 }}
-        animate={{ scale: [0.12, 0.12, revealScale], opacity: [0, 0, 1] }}
-        transition={{ duration: 2.4, times: [0, 0.25, 1], ease: "easeInOut" }}
+        animate={started ? { scale: [0.12, 0.12, revealScale], opacity: [0, 0, 1] } : { scale: 0.12, opacity: 0 }}
+        transition={started ? { duration: 2.4, times: [0, 0.25, 1], ease: "easeInOut" } : { duration: 0 }}
       >
         <BuildFlow start={start} steps={steps} />
       </motion.div>
       <motion.div
         className="absolute inset-0 flex items-center justify-center"
         initial={{ scale: 1, opacity: 1 }}
-        animate={{ scale: [1, 1, 7], opacity: [1, 1, 0] }}
-        transition={{ duration: 2.2, times: [0, 0.18, 1], ease: "easeInOut" }}
+        animate={started ? { scale: [1, 1, 7], opacity: [1, 1, 0] } : { scale: 1, opacity: 1 }}
+        transition={started ? { duration: 2.2, times: [0, 0.18, 1], ease: "easeInOut" } : { duration: 0 }}
       >
         <BigProcessBox title={title} subtitle={subtitle} />
       </motion.div>
+      {!started && (
+        <motion.div
+          className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-cyan/40 bg-tile/80 px-4 py-1.5 font-mono text-xs text-cyan"
+          animate={{ opacity: [0.5, 1, 0.5] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+        >
+          Click to zoom in →
+        </motion.div>
+      )}
     </div>
   );
 }
@@ -1732,31 +1774,40 @@ const slides: Slide[] = [
         <Item>
           <h2 className="font-display text-3xl font-bold tracking-tight text-ink md:text-5xl">Clear input in, clear output out.</h2>
         </Item>
-        <div className="mt-8 grid flex-1 grid-cols-1 items-stretch gap-6 md:grid-cols-2">
-          <Item>
-            <div className="flex h-full flex-col rounded-2xl border border-cyan/30 bg-tile p-6">
+        <Item>
+          <p className="mt-3 max-w-3xl text-base font-light text-muted md:text-lg">
+            A step you can build names exactly what goes in and what comes out. A goal that can't is just a goal — until you break it down.
+          </p>
+        </Item>
+        <div className="mt-7 grid flex-1 grid-cols-1 items-stretch gap-6 md:grid-cols-2">
+          <Item className="h-full">
+            <div className="flex h-full flex-col rounded-2xl border-2 border-cyan/40 bg-tile p-6">
               <div className="font-mono text-xs uppercase tracking-widest text-cyan">✓ A clean step</div>
-              <h3 className="mt-2 text-xl font-semibold text-ink">“Pull the weekly numbers into a deck”</h3>
-              <div className="mt-5 flex items-center gap-2 text-sm">
-                <span className="rounded-lg border border-white/10 bg-canvas px-3 py-1.5 text-muted">analytics export</span>
-                <FlowArrow w={28} />
-                <span className="rounded-lg border border-white/10 bg-canvas px-3 py-1.5 text-muted">status slide</span>
+              <h3 className="mt-2 text-lg font-semibold text-ink md:text-xl">“Pull the weekly numbers into a deck”</h3>
+              <div className="flex flex-1 items-center justify-center py-4">
+                <StepTriple input="analytics export" step="pull into deck" output="status slide" />
               </div>
+              <p className="text-sm font-light text-muted">Every slot is filled — so you can build it.</p>
             </div>
           </Item>
-          <Item>
+          <Item className="h-full">
             <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-tile p-6">
-              <div className="font-mono text-xs uppercase tracking-widest text-subtle">Not a step yet</div>
-              <h3 className="mt-2 text-xl font-semibold text-ink">“Be more creative”</h3>
-              <div className="mt-5 flex items-center gap-2 text-sm">
-                <span className="rounded-lg border border-dashed border-white/15 px-3 py-1.5 text-subtle">input?</span>
-                <span className="text-subtle">→</span>
-                <span className="rounded-lg border border-dashed border-white/15 px-3 py-1.5 text-subtle">output?</span>
+              <div className="font-mono text-xs uppercase tracking-widest text-subtle">✕ Not a step yet</div>
+              <h3 className="mt-2 text-lg font-semibold text-ink md:text-xl">“Be more creative”</h3>
+              <div className="flex flex-1 items-center justify-center py-4">
+                <StepTriple input="?" step="?" output="?" vague />
               </div>
-              <p className="mt-4 text-sm font-light text-subtle">A great goal — it just needs breaking into steps that each have an input and an output.</p>
+              <p className="text-sm font-light text-subtle">A great goal — but no input, no output. Break it into steps that each have both.</p>
             </div>
           </Item>
         </div>
+        <Item className="mt-6">
+          <div className="rounded-xl border border-cyan/30 bg-cyan/[0.06] px-5 py-3 text-center">
+            <span className="text-sm text-muted md:text-base">
+              The test — <span className="font-semibold text-cyan">name what goes in and what comes out, and it's a step you can build.</span>
+            </span>
+          </div>
+        </Item>
       </Stagger>
     </SlideShell>
   </Section>,
@@ -1778,15 +1829,17 @@ const slides: Slide[] = [
         </Item>
         <div className="flex flex-1 items-center justify-center">
           <Item className="w-full">
-            <BuildFlow
-              blank
-              start="your input"
-              steps={[
-                { name: "?", instruction: "step 1", output: "…" },
-                { name: "?", instruction: "step 2", output: "…" },
-                { name: "?", instruction: "step 3", output: "your deliverable" },
-              ]}
-            />
+            <div className="origin-center scale-[1.6]">
+              <BuildFlow
+                blank
+                start="your input"
+                steps={[
+                  { name: "?", instruction: "step 1", output: "…" },
+                  { name: "?", instruction: "step 2", output: "…" },
+                  { name: "?", instruction: "step 3", output: "your deliverable" },
+                ]}
+              />
+            </div>
           </Item>
         </div>
         <Item>
